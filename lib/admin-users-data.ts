@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { safeRows } from "@/lib/admin-portal-data";
+import { safeRows, safeRowsResult } from "@/lib/admin-portal-data";
 import type { AdminUserListFilters, AdminUserRow } from "@/lib/admin-users-shared";
 import { sqlIsUnverified, sqlIsVerified } from "@/lib/admin-users-shared";
 
@@ -103,7 +103,11 @@ export async function listAdminUsers(filters: AdminUserListFilters = {}): Promis
     ORDER BY p.created_at DESC NULLS LAST
     LIMIT ${limit}`;
 
-  return safeRows<AdminUserRow>(sql, params);
+  const result = await safeRowsResult<AdminUserRow>(sql, params);
+  if (result.error) {
+    throw new Error(result.error);
+  }
+  return result.rows;
 }
 
 export async function getAdminUser(id: string): Promise<AdminUserRow | null> {

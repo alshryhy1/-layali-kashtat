@@ -33,7 +33,13 @@ export default async function AdminUsersPage({
       ? (sp.status as "active" | "suspended" | "all")
       : "all";
 
-  const users = await listAdminUsers({ q, verified, role, status, limit: 500 });
+  let users: Awaited<ReturnType<typeof listAdminUsers>> = [];
+  let loadError = "";
+  try {
+    users = await listAdminUsers({ q, verified, role, status, limit: 500 });
+  } catch (e) {
+    loadError = e instanceof Error ? e.message : String(e);
+  }
 
   return (
     <AdminPageShell
@@ -54,6 +60,21 @@ export default async function AdminUsersPage({
           {isAr ? "حسابات مشرفي البوابة (kashtat_admin) ←" : "Portal admin accounts (kashtat_admin) →"}
         </Link>
       </div>
+      {loadError ? (
+        <div
+          style={{
+            marginBottom: 16,
+            padding: 14,
+            background: "#fef2f2",
+            border: "1px solid #fecaca",
+            borderRadius: 12,
+            color: "#991b1b",
+            fontWeight: 800,
+          }}
+        >
+          {isAr ? "تعذر قراءة قائمة المستخدمين." : "Could not load users."} {loadError}
+        </div>
+      ) : null}
       <AdminUsersClient
         locale={locale as "ar" | "en"}
         initialUsers={users}

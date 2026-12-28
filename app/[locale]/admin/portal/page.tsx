@@ -53,13 +53,16 @@ export default async function AdminPortalPage({
     unverifiedProfiles: 0,
   };
   let feed: PortalFeedItem[] = [];
+  let loadError = "";
 
-  if (process.env.DATABASE_URL) {
+  if (!process.env.DATABASE_URL) {
+    loadError = isAr ? "قاعدة البيانات غير مربوطة." : "Database is not configured.";
+  } else {
     try {
       [counts, feed] = await Promise.all([loadPortalActionCounts(), loadPortalActionFeed(locale)]);
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      console.warn("[admin] Failed to load portal action data:", msg);
+      loadError = e instanceof Error ? e.message : String(e);
+      console.warn("[admin] Failed to load portal action data:", loadError);
     }
   }
 
@@ -135,6 +138,22 @@ export default async function AdminPortalPage({
           : "Operational management console — review what needs action, then open the right section."
       }
     >
+      {loadError ? (
+        <div
+          style={{
+            marginBottom: 20,
+            padding: 14,
+            background: "#fef2f2",
+            border: "1px solid #fecaca",
+            borderRadius: 12,
+            color: "#991b1b",
+            fontWeight: 800,
+          }}
+        >
+          {isAr ? "تعذر قراءة بيانات البوابة." : "Could not load portal data."} {loadError}
+        </div>
+      ) : null}
+
       {/* Action overview */}
       <section style={{ marginBottom: 32 }}>
         <h2 style={{ fontSize: 18, fontWeight: 900, color: "#1e293b", marginBottom: 12 }}>
