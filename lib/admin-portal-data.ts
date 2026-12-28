@@ -128,49 +128,8 @@ export async function loadPortalActionCounts(): Promise<PortalActionCounts> {
 export async function loadPortalActionFeed(locale: string): Promise<PortalFeedItem[]> {
   const items: PortalFeedItem[] = [];
 
-  // customer_requests has no name/ref columns — join profiles for display name.
-  const requestsResult = await safeRowsResult<{
-    id: string;
-    name: string | null;
-    service_type: string | null;
-    status: string | null;
-    created_at: string | null;
-    ref: string | null;
-  }>(
-    `SELECT cr.id::text AS id,
-            COALESCE(p.name, NULLIF(TRIM(COALESCE(cr.notes, '')), ''), cr.id::text) AS name,
-            cr.service_type,
-            cr.status,
-            cr.created_at::text AS created_at,
-            cr.id::text AS ref
-     FROM customer_requests cr
-     LEFT JOIN profiles p ON p.id = cr.customer_id
-     WHERE lower(COALESCE(cr.status, 'pending')) IN ('pending','new','open')
-     ORDER BY cr.created_at DESC LIMIT 8`
-  );
-  let requests = requestsResult.rows;
-  if (requestsResult.error) {
-    const fallback = await safeRowsResult<{
-      id: string;
-      name: string | null;
-      service_type: string | null;
-      status: string | null;
-      created_at: string | null;
-      ref: string | null;
-    }>(
-      `SELECT cr.id::text AS id,
-              COALESCE(NULLIF(TRIM(COALESCE(cr.notes, '')), ''), cr.email, cr.id::text) AS name,
-              cr.service_type,
-              cr.status,
-              cr.created_at::text AS created_at,
-              COALESCE(cr.ref, cr.id::text) AS ref
-       FROM customer_requests cr
-       WHERE lower(COALESCE(cr.status, 'pending')) IN ('pending','new','open')
-       ORDER BY cr.created_at DESC LIMIT 8`
-    );
-    if (fallback.error) throw new Error(fallback.error);
-    requests = fallback.rows;
-  }
+  const { listAdminCustomerRequests } = await import("@/lib/admin-customer-requests");
+  const requests = await listAdminCustomerRequests({ limit: 8, pendingOnly: true });
   for (const r of requests) {
     items.push({
       kind: "request",

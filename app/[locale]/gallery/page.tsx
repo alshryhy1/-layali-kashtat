@@ -102,7 +102,8 @@ function PostCard({
         body: JSON.stringify({
           post_id: post.id,
           content: commentToSend,
-          user_name: isAr ? "زائر" : "Guest"
+          user_name: isAr ? "زائر" : "Guest",
+          user_id: auth.userId || undefined
         }),
       });
       
@@ -329,8 +330,7 @@ function PostCard({
                     <span className="font-bold text-gray-800 ml-1">{comment.user_name}</span>
                     <span className="text-gray-700">{comment.content}</span>
                   </div>
-                  {/* Delete Comment - Always Visible */}
-                  {confirmCommentId === comment.id ? (
+                  {(auth.isAdmin || (auth.userId && (auth.userId === comment.user_id || auth.userId === post.user_id))) && (confirmCommentId === comment.id ? (
                       <div className="flex items-center gap-1 animate-in fade-in slide-in-from-right-2 duration-200">
                         <span className="text-[10px] text-red-500 font-bold whitespace-nowrap">{isAr ? "حذف؟" : "Delete?"}</span>
                         <button 
@@ -354,7 +354,7 @@ function PostCard({
                         <Trash2 size={14} />
                       </button>
                     )
-                  }
+                  )}
                 </div>
               ))
             )}

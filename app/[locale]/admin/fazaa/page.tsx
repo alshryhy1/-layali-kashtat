@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { revalidatePath } from "next/cache";
 import {
   AdminPageShell,
   AdminEmptyState,
@@ -7,8 +8,11 @@ import {
   adminTdStyle,
   adminCardStyle,
 } from "@/components/AdminPageShell";
-import { requireAdminLocale, fmtAdminDate } from "@/lib/admin-auth-page";
+import AdminActionButton from "@/components/AdminActionButton";
+import { requireAdminAction, requireAdminLocale, fmtAdminDate } from "@/lib/admin-auth-page";
 import { safeRowsResult } from "@/lib/admin-portal-data";
+import { listAdminCustomerRequests } from "@/lib/admin-customer-requests";
+import { deleteCommunityPost, setCommunityModeration } from "@/lib/admin-content";
 import { localeHref } from "@/lib/locales";
 
 export const runtime = "nodejs";
@@ -20,15 +24,6 @@ type HelpRow = {
   body: string | null;
   city_label: string | null;
   moderation_status: string | null;
-  created_at: string | null;
-};
-
-type RequestRow = {
-  id: string;
-  name: string | null;
-  service_type: string | null;
-  status: string | null;
-  ref: string | null;
   created_at: string | null;
 };
 
@@ -48,56 +43,39 @@ export default async function AdminFazaaPage({
   );
   const help = helpResult.rows;
 
-  let requestsResult = await safeRowsResult<RequestRow>(
-    `SELECT cr.id::text AS id,
-            COALESCE(p.name, NULLIF(TRIM(COALESCE(cr.notes, '')), ''), cr.email, cr.id::text) AS name,
-            cr.service_type,
-            cr.status,
-            COALESCE(cr.ref, cr.id::text) AS ref,
-            cr.created_at::text AS created_at
-     FROM customer_requests cr
-     LEFT JOIN profiles p ON p.id = cr.customer_id
-     ORDER BY cr.created_at DESC
-     LIMIT 20`
-  );
-  if (requestsResult.error) {
-    requestsResult = await safeRowsResult<RequestRow>(
-      `SELECT cr.id::text AS id,
-              COALESCE(NULLIF(TRIM(COALESCE(cr.notes, '')), ''), cr.email, cr.id::text) AS name,
-              cr.service_type,
-              cr.status,
-              COALESCE(cr.ref, cr.id::text) AS ref,
-              cr.created_at::text AS created_at
-       FROM customer_requests cr
-       ORDER BY cr.created_at DESC
-       LIMIT 20`
-    );
+  let requests: Awaited<ReturnType<typeof listAdminCustomerRequests>> = [];
+  let requestError = "";
+  try {
+    requests = await listAdminCustomerRequests({ limit: 20 });
+  } catch (e) {
+    requestError = e instanceof Error ? e.message : String(e);
   }
-  const requests = requestsResult.rows;
-  const loadError = helpResult.error || requestsResult.error;
+  const loadError = helpResult.error || requestError;
+
+  async function moderate(formData: FormData) {
+    "use server";
+    await requireAdminAction();
+    await setCommunityModeration(String(formData.get("id") || ""), String(formData.get("status") || ""));
+    revalidatePath(localeHref(locale, "/admin/fazaa"));
+    revalidatePath(localeHref(locale, "/admin/community"));
+  }
+
+  async function remove(formData: FormData) {
+    "use server";
+    await requireAdminAction();
+    await deleteCommunityPost(String(formData.get("id") || ""));
+    revalidatePath(localeHref(locale, "/admin/fazaa"));
+    revalidatePath(localeHref(locale, "/admin/community"));
+  }
 
   return (
     <AdminPageShell
       locale={locale}
       title={isAr ? "إدارة الفزعات / الطلبات" : "Help & Requests"}
-      subtitle={
-        isAr
-          ? "فزعات المجتمع (help_request) وطلبات العملاء"
-          : "Community help posts and customer requests"
-      }
+      subtitle={isAr ? "اعتماد الفزعات أو إخفاؤها، ومتابعة طلبات العملاء" : "Moderate help posts and review customer requests"}
     >
       {loadError ? (
-        <div
-          style={{
-            marginBottom: 16,
-            padding: 14,
-            background: "#fef2f2",
-            border: "1px solid #fecaca",
-            borderRadius: 12,
-            color: "#991b1b",
-            fontWeight: 800,
-          }}
-        >
+        <div style={{ marginBottom: 16, padding: 14, background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 12, color: "#991b1b", fontWeight: 800 }}>
           {isAr ? "تعذر قراءة الفزعات أو الطلبات." : "Could not load help posts or requests."} {loadError}
         </div>
       ) : null}
@@ -129,17 +107,40 @@ export default async function AdminFazaaPage({
                 <th style={adminThStyle}>{isAr ? "المدينة" : "City"}</th>
                 <th style={adminThStyle}>{isAr ? "المراجعة" : "Moderation"}</th>
                 <th style={adminThStyle}>{isAr ? "التاريخ" : "Date"}</th>
+                <th style={adminThStyle}>{isAr ? "إجراء" : "Action"}</th>
               </tr>
             </thead>
             <tbody>
-              {help.map((r) => (
-                <tr key={r.id}>
-                  <td style={adminTdStyle}>{r.title || "—"}</td>
-                  <td style={adminTdStyle}>{r.city_label || "—"}</td>
-                  <td style={adminTdStyle}>{r.moderation_status || "—"}</td>
-                  <td style={adminTdStyle}>{fmtAdminDate(locale, r.created_at)}</td>
-                </tr>
-              ))}
+              {help.map((r) => {
+                const hidden = ["rejected", "removed", "hidden"].includes(String(r.moderation_status || "").toLowerCase());
+                return (
+                  <tr key={r.id}>
+                    <td style={adminTdStyle}>{r.title || "—"}</td>
+                    <td style={adminTdStyle}>{r.city_label || "—"}</td>
+                    <td style={adminTdStyle}>{r.moderation_status || "—"}</td>
+                    <td style={adminTdStyle}>{fmtAdminDate(locale, r.created_at)}</td>
+                    <td style={adminTdStyle}>
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                        {hidden ? (
+                          <AdminActionButton action={moderate} fields={{ id: r.id, status: "approved" }} label={isAr ? "إظهار" : "Show"} tone="ok" />
+                        ) : (
+                          <>
+                            <AdminActionButton action={moderate} fields={{ id: r.id, status: "approved" }} label={isAr ? "اعتماد" : "Approve"} tone="ok" />
+                            <AdminActionButton action={moderate} fields={{ id: r.id, status: "rejected" }} label={isAr ? "إخفاء" : "Hide"} tone="warn" />
+                          </>
+                        )}
+                        <AdminActionButton
+                          action={remove}
+                          fields={{ id: r.id }}
+                          label={isAr ? "حذف" : "Delete"}
+                          tone="danger"
+                          confirmText={isAr ? "حذف هذه الفزعة نهائياً؟" : "Delete this help post permanently?"}
+                        />
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

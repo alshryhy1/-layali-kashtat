@@ -36,10 +36,21 @@ export async function GET(req: Request) {
       await db.query("ALTER TABLE gallery_posts ADD COLUMN IF NOT EXISTS created_at timestamptz DEFAULT now()");
     } catch {}
 
-    const res = await db.query(
-      "SELECT id, image_url, caption, user_name, likes_count, comments_count, created_at, user_id FROM gallery_posts ORDER BY created_at DESC LIMIT $1",
-      [limit]
-    );
+    let res;
+    try {
+      res = await db.query(
+        `SELECT id, image_url, caption, user_name, likes_count, comments_count, created_at, user_id
+         FROM gallery_posts
+         WHERE lower(COALESCE(moderation_status, 'approved')) NOT IN ('rejected','removed','hidden')
+         ORDER BY created_at DESC LIMIT $1`,
+        [limit]
+      );
+    } catch {
+      res = await db.query(
+        "SELECT id, image_url, caption, user_name, likes_count, comments_count, created_at, user_id FROM gallery_posts ORDER BY created_at DESC LIMIT $1",
+        [limit]
+      );
+    }
     const rows = Array.isArray(res.rows) ? res.rows : [];
     const signed = await Promise.all(
       rows.map(async (p) => {
