@@ -1,13 +1,14 @@
+import Link from "next/link";
 import {
   AdminPageShell,
   AdminEmptyState,
-  AdminStubBanner,
   adminTableStyle,
   adminThStyle,
   adminTdStyle,
 } from "@/components/AdminPageShell";
 import { requireAdminLocale, fmtAdminDate } from "@/lib/admin-auth-page";
-import { safeRows } from "@/lib/admin-portal-data";
+import { safeRowsResult } from "@/lib/admin-portal-data";
+import { localeHref } from "@/lib/locales";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,7 +28,7 @@ export default async function AdminChatsPage({
 }) {
   const { locale, isAr } = await requireAdminLocale(params);
 
-  const rows = await safeRows<Row>(
+  const loaded = await safeRowsResult<Row>(
     `SELECT id::text AS id,
             customer_id::text AS customer_id,
             provider_id::text AS provider_id,
@@ -37,34 +38,30 @@ export default async function AdminChatsPage({
      ORDER BY COALESCE(updated_at, created_at) DESC NULLS LAST
      LIMIT 100`
   );
+  const rows = loaded.rows;
 
   return (
     <AdminPageShell
       locale={locale}
       title={isAr ? "إدارة المحادثات" : "Chats"}
-      subtitle={isAr ? "محادثات الحجوزات من conversations" : "Booking conversations"}
+      subtitle={isAr ? "فتح المحادثة وقراءة الرسائل وحذف المخالف منها" : "Open a conversation, read messages, and remove violations"}
     >
-      {rows.length === 0 ? (
-        <>
-          <AdminStubBanner
-            isAr={isAr}
-            note={
-              isAr
-                ? "قيد الربط — لا توجد محادثات معروضة، أو جدول conversations غير جاهز لإدارة كاملة."
-                : "Pending wiring — no conversations found, or conversations table not ready for full management."
-            }
-          />
-          <AdminEmptyState isAr={isAr} />
-        </>
+      {loaded.error ? (
+        <div style={{ marginBottom: 16, padding: 14, background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 12, color: "#991b1b", fontWeight: 800 }}>
+          {isAr ? "تعذر قراءة المحادثات." : "Could not load conversations."} {loaded.error}
+        </div>
+      ) : rows.length === 0 ? (
+        <AdminEmptyState isAr={isAr} />
       ) : (
         <div style={{ overflowX: "auto" }}>
           <table style={adminTableStyle}>
             <thead>
               <tr>
-                <th style={adminThStyle}>ID</th>
+                <th style={adminThStyle}>{isAr ? "المحادثة" : "Conversation"}</th>
                 <th style={adminThStyle}>{isAr ? "عميل" : "Customer"}</th>
                 <th style={adminThStyle}>{isAr ? "مقدّم" : "Provider"}</th>
                 <th style={adminThStyle}>{isAr ? "آخر تحديث" : "Updated"}</th>
+                <th style={adminThStyle}>{isAr ? "إجراء" : "Action"}</th>
               </tr>
             </thead>
             <tbody>
@@ -74,6 +71,11 @@ export default async function AdminChatsPage({
                   <td style={adminTdStyle}>{r.customer_id || "—"}</td>
                   <td style={adminTdStyle}>{r.provider_id || "—"}</td>
                   <td style={adminTdStyle}>{fmtAdminDate(locale, r.updated_at || r.created_at)}</td>
+                  <td style={adminTdStyle}>
+                    <Link href={localeHref(locale, `/admin/chats/${r.id}`)} style={{ fontWeight: 800, color: "#0f172a" }}>
+                      {isAr ? "فتح" : "Open"}
+                    </Link>
+                  </td>
                 </tr>
               ))}
             </tbody>

@@ -116,7 +116,7 @@ async function HarajGrid({
     let sql = `
       SELECT haraj_items.*, 
       (SELECT COUNT(*) FROM reviews WHERE target_id = haraj_items.id AND target_type = 'haraj') as reviews_count 
-      FROM haraj_items WHERE 1=1
+      FROM haraj_items WHERE COALESCE(admin_hidden, false) = false
     `;
     const params: any[] = [];
     if (q) {
@@ -146,8 +146,15 @@ async function HarajGrid({
         ELSE (SELECT COUNT(*) FROM reviews WHERE target_id = haraj_items.id AND target_type = 'haraj')
       END DESC,
       created_at DESC`;
-    const res = await db.query(sql, params);
-    items = res.rows || [];
+    try {
+      const res = await db.query(sql, params);
+      items = res.rows || [];
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (!message.includes("admin_hidden")) throw err;
+      const res = await db.query(sql.replace(" WHERE COALESCE(admin_hidden, false) = false", " WHERE 1=1"), params);
+      items = res.rows || [];
+    }
   } catch (err) {
     console.error("Failed to query haraj items:", err);
   }

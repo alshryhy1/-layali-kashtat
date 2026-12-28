@@ -5,6 +5,7 @@ import Link from "next/link";
 import { db } from "@/lib/db";
 import { verifyAdminSession } from "@/lib/auth-admin";
 import { requireAdminAction } from "@/lib/admin-auth-page";
+import { listAdminCustomerRequests } from "@/lib/admin-customer-requests";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 
 import AdminRefSearchBox from "@/components/AdminRefSearchBox";
@@ -66,7 +67,7 @@ export default async function AdminRequestsPage({
   searchParams: Promise<{ ref?: string; status?: string; sort?: string }>;
 }) {
   const p = await params;
-  await searchParams;
+  const sp = await searchParams;
 
   const locale: Locale = asLocale(p?.locale);
   const isAr = locale === "ar";
@@ -74,47 +75,18 @@ export default async function AdminRequestsPage({
   const token = (await cookies()).get("kashtat_admin")?.value;
   if (!verifyAdminSession(token)) redirect(localeHref(locale, "/admin/login"));
 
-  // عرض طلبات العملاء (customer_requests)
   let rows: Row[] = [];
   let loadError = "";
   try {
-    try {
-      const r = await db.query(
-        `SELECT cr.id::text AS id,
-                COALESCE(p.name, NULLIF(TRIM(COALESCE(cr.notes, '')), ''), cr.email, cr.id::text) AS name,
-                COALESCE(p.phone::text, cr.phone) AS phone,
-                cr.service_type,
-                COALESCE(c.name::text, cr.city) AS city,
-                cr.status,
-                COALESCE(cr.ref, cr.id::text) AS ref,
-                cr.created_at::text AS created_at,
-                NULL::boolean AS mail_ok,
-                NULL::text AS mail_error
-         FROM customer_requests cr
-         LEFT JOIN profiles p ON p.id = cr.customer_id
-         LEFT JOIN cities c ON c.id = cr.city_id
-         ORDER BY cr.created_at DESC
-         LIMIT 200`
-      );
-      rows = r.rows as Row[];
-    } catch {
-      const r = await db.query(
-        `SELECT cr.id::text AS id,
-                COALESCE(NULLIF(TRIM(COALESCE(cr.notes, '')), ''), cr.email, cr.id::text) AS name,
-                cr.phone::text AS phone,
-                cr.service_type,
-                cr.city::text AS city,
-                cr.status,
-                COALESCE(cr.ref, cr.id::text) AS ref,
-                cr.created_at::text AS created_at,
-                NULL::boolean AS mail_ok,
-                NULL::text AS mail_error
-         FROM customer_requests cr
-         ORDER BY cr.created_at DESC
-         LIMIT 200`
-      );
-      rows = r.rows as Row[];
-    }
+    const loaded = await listAdminCustomerRequests({
+      limit: 200,
+      ref: String(sp.ref || "").trim(),
+    });
+    rows = loaded.map((row) => ({
+      ...row,
+      mail_ok: null,
+      mail_error: null,
+    }));
   } catch (e) {
     loadError = e instanceof Error ? e.message : String(e);
     rows = [];
@@ -126,7 +98,7 @@ export default async function AdminRequestsPage({
     const id = String(formData.get("id") || "");
     const status = String(formData.get("status") || "");
     if (!id) return;
-    await db.query("UPDATE customer_requests SET status = $2 WHERE id = $1::bigint", [id, status]);
+    await db.query("UPDATE customer_requests SET status = $2 WHERE id::text = $1", [id, status]);
     revalidatePath(localeHref(locale, "/admin/requests"));
   }
 
@@ -135,7 +107,7 @@ export default async function AdminRequestsPage({
     await requireAdminAction();
     const id = String(formData.get("id") || "");
     if (!id) return;
-    await db.query("DELETE FROM customer_requests WHERE id = $1::bigint", [id]);
+    await db.query("DELETE FROM customer_requests WHERE id::text = $1", [id]);
     revalidatePath(localeHref(locale, "/admin/requests"));
   }
 

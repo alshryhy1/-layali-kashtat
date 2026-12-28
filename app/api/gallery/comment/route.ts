@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { getSession } from "@/lib/auth-customer";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -47,7 +48,8 @@ export async function POST(req: Request) {
     const postId = Number(String(body?.post_id || "").trim());
     const content = String(body?.content || "").trim();
     const userName = String(body?.user_name || "Guest").trim();
-    const userId = String(body?.user_id || "").trim() || null;
+    const session = await getSession().catch(() => null);
+    const userId = String(session?.id || body?.user_id || "").trim() || null;
     if (!Number.isFinite(postId) || postId <= 0) return json(false, { error: "invalid_post_id" }, 400);
     if (!content) return json(false, { error: "missing_content" }, 400);
 

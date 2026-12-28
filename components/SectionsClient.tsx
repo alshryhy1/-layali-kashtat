@@ -77,14 +77,14 @@ export default function SectionsClient({ locale }: { locale: Locale }) {
       const [harajRes, galleryRes, communityRes] = await Promise.all([
         supabase
           .from("haraj_items")
-          .select("id, title, created_at")
+          .select("id, title, created_at, admin_hidden")
           .order("created_at", { ascending: false })
-          .limit(1),
+          .limit(8),
         supabase
           .from("gallery_posts")
-          .select("id, caption, description, body, title, created_at")
+          .select("id, caption, description, body, title, created_at, moderation_status")
           .order("created_at", { ascending: false })
-          .limit(1),
+          .limit(8),
         supabase
           .from("community_posts")
           .select("id, title, type, created_at, moderation_status")
@@ -94,7 +94,16 @@ export default function SectionsClient({ locale }: { locale: Locale }) {
 
       if (!alive) return;
 
-      const harajRow = ((harajRes.data ?? []) as Array<{ id: string; title?: string }>)[0];
+      let harajRows = (harajRes.data ?? []) as Array<{ id: string; title?: string; admin_hidden?: boolean | null }>;
+      if (harajRes.error) {
+        const retry = await supabase
+          .from("haraj_items")
+          .select("id, title, created_at")
+          .order("created_at", { ascending: false })
+          .limit(1);
+        harajRows = (retry.data ?? []) as Array<{ id: string; title?: string }>;
+      }
+      const harajRow = harajRows.find((row) => !row.admin_hidden);
       if (harajRow?.id) {
         let image: string | null = null;
         const imgRes = await supabase
@@ -112,7 +121,19 @@ export default function SectionsClient({ locale }: { locale: Locale }) {
         });
       }
 
-      const gal = ((galleryRes.data ?? []) as Array<Record<string, unknown>>)[0];
+      let galleryRows = (galleryRes.data ?? []) as Array<Record<string, unknown>>;
+      if (galleryRes.error) {
+        const retry = await supabase
+          .from("gallery_posts")
+          .select("id, caption, description, body, title, created_at")
+          .order("created_at", { ascending: false })
+          .limit(1);
+        galleryRows = (retry.data ?? []) as Array<Record<string, unknown>>;
+      }
+      const gal = galleryRows.find((row) => {
+        const status = String(row.moderation_status || "").toLowerCase();
+        return status !== "rejected" && status !== "removed" && status !== "hidden";
+      });
       if (gal?.id) {
         const textCandidates = [gal.caption, gal.description, gal.body, gal.title];
         let text = "مشاركة جديدة";
@@ -130,7 +151,7 @@ export default function SectionsClient({ locale }: { locale: Locale }) {
         title?: string;
         type?: string;
         moderation_status?: string | null;
-      }>).filter((r) => r.moderation_status !== "rejected");
+      }>).filter((r) => !["rejected", "removed", "hidden"].includes(String(r.moderation_status || "").toLowerCase()));
       const c0 = communityRows[0];
       if (c0?.id && c0.title && c0.type) {
         setLatestCommunity({

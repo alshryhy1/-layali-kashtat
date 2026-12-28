@@ -39,7 +39,7 @@ export default async function HarajItemPage({
   let item = null;
   try {
     const res = await db.query("SELECT * FROM haraj_items WHERE id = $1", [id]);
-    if (res.rows.length > 0) {
+    if (res.rows.length > 0 && !res.rows[0]?.admin_hidden) {
       item = res.rows[0];
     }
   } catch (err) {

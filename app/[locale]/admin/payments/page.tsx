@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { revalidatePath } from "next/cache";
 import {
   AdminPageShell,
   AdminEmptyState,
@@ -8,8 +9,10 @@ import {
   adminTdStyle,
   adminCardStyle,
 } from "@/components/AdminPageShell";
-import { requireAdminLocale, fmtAdminDate } from "@/lib/admin-auth-page";
+import AdminActionButton from "@/components/AdminActionButton";
+import { requireAdminAction, requireAdminLocale, fmtAdminDate } from "@/lib/admin-auth-page";
 import { safeRows } from "@/lib/admin-portal-data";
+import { setBookingStatus } from "@/lib/admin-content";
 import { localeHref } from "@/lib/locales";
 
 export const runtime = "nodejs";
@@ -29,6 +32,13 @@ export default async function AdminPaymentsPage({
   params: Promise<{ locale: string }>;
 }) {
   const { locale, isAr } = await requireAdminLocale(params);
+
+  async function cancelBooking(formData: FormData) {
+    "use server";
+    await requireAdminAction();
+    await setBookingStatus(String(formData.get("id") || ""), "cancelled");
+    revalidatePath(localeHref(locale, "/admin/payments"));
+  }
 
   let list = await safeRows<BookingRow>(
     `SELECT id::text AS id, status,
@@ -93,6 +103,7 @@ export default async function AdminPaymentsPage({
                 <th style={adminThStyle}>{isAr ? "الدفع" : "Payment"}</th>
                 <th style={adminThStyle}>{isAr ? "المبلغ" : "Amount"}</th>
                 <th style={adminThStyle}>{isAr ? "التاريخ" : "Date"}</th>
+                <th style={adminThStyle}>{isAr ? "إجراء" : "Action"}</th>
               </tr>
             </thead>
             <tbody>
@@ -103,6 +114,19 @@ export default async function AdminPaymentsPage({
                   <td style={adminTdStyle}>{r.payment_status || "—"}</td>
                   <td style={adminTdStyle}>{r.total_amount || "—"}</td>
                   <td style={adminTdStyle}>{fmtAdminDate(locale, r.created_at)}</td>
+                  <td style={adminTdStyle}>
+                    {String(r.status || "").toLowerCase() === "cancelled" ? (
+                      isAr ? "ملغى" : "Cancelled"
+                    ) : (
+                      <AdminActionButton
+                        action={cancelBooking}
+                        fields={{ id: r.id }}
+                        label={isAr ? "إلغاء الحجز" : "Cancel booking"}
+                        tone="danger"
+                        confirmText={isAr ? "إلغاء هذا الحجز؟" : "Cancel this booking?"}
+                      />
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>

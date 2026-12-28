@@ -41,7 +41,7 @@ async function updateStatus(req: Request) {
   if (!ALLOWED.has(status)) return json(false, { error: "Invalid status" }, 400);
 
   const result = await db.query(
-    `UPDATE customer_requests SET status = $2 WHERE id = $1::bigint RETURNING id, status`,
+    `UPDATE customer_requests SET status = $2 WHERE id::text = $1 RETURNING id, status`,
     [id, status]
   );
   if (!result.rows[0]) return json(false, { error: "Not found" }, 404);
@@ -53,24 +53,9 @@ export async function GET() {
   if (!auth.ok) return json(false, { error: auth.error }, auth.status);
 
   try {
-    let result;
-    try {
-      result = await db.query(
-        `SELECT id, status, service_type, city, created_at
-         FROM customer_requests
-         ORDER BY created_at DESC
-         LIMIT 200`
-      );
-    } catch {
-      result = await db.query(
-        `SELECT cr.id, cr.status, cr.service_type, c.name::text AS city, cr.created_at
-         FROM customer_requests cr
-         LEFT JOIN cities c ON c.id = cr.city_id
-         ORDER BY cr.created_at DESC
-         LIMIT 200`
-      );
-    }
-    return json(true, { items: result.rows || [], count: result.rows.length });
+    const { listAdminCustomerRequests } = await import("@/lib/admin-customer-requests");
+    const rows = await listAdminCustomerRequests({ limit: 200 });
+    return json(true, { items: rows, count: rows.length });
   } catch (e: unknown) {
     const message = e instanceof Error ? e.message : String(e);
     return json(false, { error: message }, 500);

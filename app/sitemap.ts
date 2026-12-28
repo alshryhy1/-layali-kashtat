@@ -20,7 +20,14 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // Dynamic Haraj Items
   let harajItems: any[] = [];
   try {
-    const res = await db.query("SELECT id, created_at FROM haraj_items ORDER BY created_at DESC LIMIT 100");
+    let res;
+    try {
+      res = await db.query(
+        "SELECT id, created_at FROM haraj_items WHERE COALESCE(admin_hidden, false) = false ORDER BY created_at DESC LIMIT 100"
+      );
+    } catch {
+      res = await db.query("SELECT id, created_at FROM haraj_items ORDER BY created_at DESC LIMIT 100");
+    }
     harajItems = res.rows.map((item) => ({
       url: `${baseUrl}/haraj/${item.id}`,
       lastModified: new Date(item.created_at || new Date()),

@@ -71,7 +71,7 @@ export default function CommunityClient({ locale }: { locale: Locale }) {
       }
 
       const rows = ((data ?? []) as Array<Record<string, unknown>>).filter(
-        (row) => row.moderation_status !== "rejected"
+        (row) => !["rejected", "removed", "hidden"].includes(String(row.moderation_status || "").toLowerCase())
       );
 
       const mapped: CommunityPost[] = [];
