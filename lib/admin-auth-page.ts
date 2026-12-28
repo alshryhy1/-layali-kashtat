@@ -3,6 +3,13 @@ import { redirect } from "next/navigation";
 import { verifyAdminSession } from "@/lib/auth-admin";
 import { localeHref } from "@/lib/locales";
 
+export async function requireAdminAction() {
+  const token = (await cookies()).get("kashtat_admin")?.value;
+  if (!verifyAdminSession(token)) {
+    throw new Error("Unauthorized");
+  }
+}
+
 export async function requireAdminLocale(params: Promise<{ locale: string }>) {
   const p = await params;
   const locale = p?.locale === "en" ? "en" : "ar";

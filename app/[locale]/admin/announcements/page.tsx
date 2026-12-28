@@ -3,7 +3,7 @@ import {
   AdminPageShell,
   AdminEmptyState,
 } from "@/components/AdminPageShell";
-import { requireAdminLocale } from "@/lib/admin-auth-page";
+import { requireAdminAction, requireAdminLocale } from "@/lib/admin-auth-page";
 import { db } from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -18,6 +18,7 @@ export default async function AdminAnnouncementsPage({
 
   async function addAnnouncement(formData: FormData) {
     "use server";
+    await requireAdminAction();
     const text = String(formData.get("text") || "").trim();
     if (!text) return;
     await db.query(`
@@ -37,6 +38,7 @@ export default async function AdminAnnouncementsPage({
 
   async function deleteAnnouncement(formData: FormData) {
     "use server";
+    await requireAdminAction();
     const id = Number(formData.get("id") || 0);
     if (!id) return;
     await db.query("DELETE FROM banner_announcements WHERE id = $1", [id]);
@@ -46,12 +48,15 @@ export default async function AdminAnnouncementsPage({
   }
 
   let announcements: Array<{ id: number; text: string; active: boolean; created_at: string }> = [];
+  let loadError = "";
   try {
     const a2 = await db.query(
       "SELECT id, text, active, created_at FROM banner_announcements ORDER BY created_at DESC"
     );
     announcements = a2.rows || [];
-  } catch {}
+  } catch (e) {
+    loadError = e instanceof Error ? e.message : String(e);
+  }
 
   return (
     <AdminPageShell
@@ -63,6 +68,21 @@ export default async function AdminAnnouncementsPage({
           : "Manage the site top banner (same /api/admin/announcements API)"
       }
     >
+      {loadError ? (
+        <div
+          style={{
+            marginBottom: 16,
+            padding: 14,
+            background: "#fef2f2",
+            border: "1px solid #fecaca",
+            borderRadius: 12,
+            color: "#991b1b",
+            fontWeight: 800,
+          }}
+        >
+          {isAr ? "تعذر قراءة الإعلانات." : "Could not load announcements."} {loadError}
+        </div>
+      ) : null}
       <div style={{ padding: 24, background: "#fff", border: "1px solid #e2e8f0", borderRadius: 12, maxWidth: 640 }}>
         <h2 style={{ fontSize: 18, fontWeight: 900, marginBottom: 12 }}>
           {isAr ? "إضافة إعلان" : "Add announcement"}

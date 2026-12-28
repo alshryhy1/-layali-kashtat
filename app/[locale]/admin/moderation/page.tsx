@@ -6,8 +6,8 @@ import {
   adminThStyle,
   adminTdStyle,
 } from "@/components/AdminPageShell";
-import { requireAdminLocale, fmtAdminDate } from "@/lib/admin-auth-page";
-import { safeRows } from "@/lib/admin-portal-data";
+import { requireAdminAction, requireAdminLocale, fmtAdminDate } from "@/lib/admin-auth-page";
+import { safeRowsResult } from "@/lib/admin-portal-data";
 import { db } from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -28,7 +28,7 @@ export default async function AdminModerationPage({
 }) {
   const { locale, isAr } = await requireAdminLocale(params);
 
-  const rows = await safeRows<Row>(
+  const loaded = await safeRowsResult<Row>(
     `SELECT id::text AS id, title, moderation_status, is_active, created_at::text AS created_at
      FROM provider_services
      WHERE lower(COALESCE(moderation_status, 'pending')) IN ('pending','new','review','awaiting')
@@ -36,9 +36,12 @@ export default async function AdminModerationPage({
      ORDER BY created_at DESC NULLS LAST
      LIMIT 100`
   );
+  const rows = loaded.rows;
+  const loadError = loaded.error;
 
   async function setModeration(formData: FormData) {
     "use server";
+    await requireAdminAction();
     const id = String(formData.get("id") || "").trim();
     const status = String(formData.get("status") || "").trim();
     if (!id || !["approved", "rejected", "pending"].includes(status)) return;
@@ -71,7 +74,21 @@ export default async function AdminModerationPage({
           : "Approve or reject services before they appear to users"
       }
     >
-      {rows.length === 0 ? (
+      {loadError ? (
+        <div
+          style={{
+            marginBottom: 16,
+            padding: 14,
+            background: "#fef2f2",
+            border: "1px solid #fecaca",
+            borderRadius: 12,
+            color: "#991b1b",
+            fontWeight: 800,
+          }}
+        >
+          {isAr ? "تعذر قراءة قائمة المراجعة." : "Could not load moderation."} {loadError}
+        </div>
+      ) : rows.length === 0 ? (
         <AdminEmptyState isAr={isAr} />
       ) : (
         <div style={{ overflowX: "auto" }}>

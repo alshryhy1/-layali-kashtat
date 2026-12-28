@@ -4,7 +4,7 @@ import {
   AdminPageShell,
   adminStatCardStyle,
 } from "@/components/AdminPageShell";
-import { requireAdminLocale } from "@/lib/admin-auth-page";
+import { requireAdminAction, requireAdminLocale } from "@/lib/admin-auth-page";
 import { db } from "@/lib/db";
 import { loadPortalKpis } from "@/lib/admin-portal-data";
 import { localeHref } from "@/lib/locales";
@@ -46,22 +46,35 @@ export default async function AdminReportsPage({
     harajAds: 0,
     pendingReports: 0,
   };
+  let loadError = "";
 
   try {
-    if (process.env.DATABASE_URL) {
+    if (!process.env.DATABASE_URL) {
+      loadError = isAr ? "قاعدة البيانات غير مربوطة." : "Database is not configured.";
+    } else {
       const viewsRes = await db.query("SELECT value FROM site_analytics WHERE key = 'total_views'");
       if (viewsRes.rows.length > 0) {
         totalViews = Number(viewsRes.rows[0].value || 0);
       }
       downloads = await resolveIosAppDownloads(db);
-      kpis = await loadPortalKpis();
+      const loaded = await loadPortalKpis();
+      kpis = {
+        accounts: loaded.accounts,
+        activeBookings: loaded.activeBookings,
+        publishedServices: loaded.publishedServices,
+        harajAds: loaded.harajAds,
+        pendingReports: loaded.pendingReports,
+      };
+      if (loaded.error) loadError = loaded.error;
     }
   } catch (e) {
+    loadError = e instanceof Error ? e.message : String(e);
     console.error("Failed to fetch reports metrics:", e);
   }
 
   async function updateAppDownloads(formData: FormData) {
     "use server";
+    await requireAdminAction();
     if (process.env.ALLOW_MANUAL_APP_DOWNLOADS !== "1") return;
     const raw = String(formData.get("downloads") || "").trim();
     if (raw === "") return;
@@ -83,6 +96,7 @@ export default async function AdminReportsPage({
 
   async function refreshAscDownloads() {
     "use server";
+    await requireAdminAction();
     await resolveIosAppDownloads(db, { forceRefresh: true });
     revalidatePath("/ar/admin/reports");
     revalidatePath("/en/admin/reports");
@@ -122,6 +136,22 @@ export default async function AdminReportsPage({
           : "KPIs, site visits, and App Store Connect downloads."
       }
     >
+      {loadError ? (
+        <div
+          style={{
+            marginBottom: 20,
+            padding: 14,
+            background: "#fef2f2",
+            border: "1px solid #fecaca",
+            borderRadius: 12,
+            color: "#991b1b",
+            fontWeight: 800,
+          }}
+        >
+          {isAr ? "تعذر قراءة بعض الأرقام." : "Some figures could not be loaded."} {loadError}
+        </div>
+      ) : null}
+
       <div
         style={{
           display: "flex",

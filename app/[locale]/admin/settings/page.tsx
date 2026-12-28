@@ -4,7 +4,7 @@ import {
   AdminPageShell,
   AdminEmptyState,
 } from "@/components/AdminPageShell";
-import { requireAdminLocale } from "@/lib/admin-auth-page";
+import { requireAdminAction, requireAdminLocale } from "@/lib/admin-auth-page";
 import { db } from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -19,6 +19,7 @@ export default async function AdminSettingsPage({
 
   async function addAdmin(formData: FormData) {
     "use server";
+    await requireAdminAction();
     const username = String(formData.get("username") || "").trim().toLowerCase();
     const password = String(formData.get("password") || "").trim();
     if (!username || !password) return;
@@ -41,10 +42,13 @@ export default async function AdminSettingsPage({
   }
 
   let admins: Array<{ id: number; username: string; created_at: string }> = [];
+  let loadError = "";
   try {
     const a1 = await db.query("SELECT id, username, created_at FROM admins ORDER BY created_at DESC");
     admins = a1.rows || [];
-  } catch {}
+  } catch (e) {
+    loadError = e instanceof Error ? e.message : String(e);
+  }
 
   return (
     <AdminPageShell
@@ -56,6 +60,21 @@ export default async function AdminSettingsPage({
           : "Manage kashtat_admin users (same /api/admin/users)"
       }
     >
+      {loadError ? (
+        <div
+          style={{
+            marginBottom: 16,
+            padding: 14,
+            background: "#fef2f2",
+            border: "1px solid #fecaca",
+            borderRadius: 12,
+            color: "#991b1b",
+            fontWeight: 800,
+          }}
+        >
+          {isAr ? "تعذر قراءة حسابات المشرفين." : "Could not load admin accounts."} {loadError}
+        </div>
+      ) : null}
       <div style={{ padding: 24, background: "#fff", border: "1px solid #e2e8f0", borderRadius: 12, maxWidth: 560 }}>
         <h2 style={{ fontSize: 18, fontWeight: 900, marginBottom: 12 }}>
           {isAr ? "إضافة مشرف" : "Add admin"}

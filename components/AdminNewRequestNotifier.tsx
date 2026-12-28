@@ -22,6 +22,7 @@ export default function AdminNewRequestNotifier({ locale, pollMs = 20000 }: Prop
     const tick = async () => {
       try {
         const r = await fetch("/api/customer-requests/latest", { cache: "no-store" });
+        if (!r.ok) return;
         const j = await r.json();
         const latest = j?.latest || null;
         const ref = latest?.ref || null;

@@ -8,7 +8,7 @@ import {
   adminCardStyle,
 } from "@/components/AdminPageShell";
 import { requireAdminLocale, fmtAdminDate } from "@/lib/admin-auth-page";
-import { safeRows } from "@/lib/admin-portal-data";
+import { safeRowsResult } from "@/lib/admin-portal-data";
 import { localeHref } from "@/lib/locales";
 
 export const runtime = "nodejs";
@@ -39,26 +39,42 @@ export default async function AdminFazaaPage({
 }) {
   const { locale, isAr } = await requireAdminLocale(params);
 
-  const help = await safeRows<HelpRow>(
+  const helpResult = await safeRowsResult<HelpRow>(
     `SELECT id::text AS id, title, body, city_label, moderation_status, created_at::text AS created_at
      FROM community_posts
      WHERE type = 'help_request'
      ORDER BY created_at DESC
      LIMIT 50`
   );
+  const help = helpResult.rows;
 
-  const requests = await safeRows<RequestRow>(
+  let requestsResult = await safeRowsResult<RequestRow>(
     `SELECT cr.id::text AS id,
-            COALESCE(p.name, NULLIF(TRIM(COALESCE(cr.notes, '')), ''), cr.id::text) AS name,
+            COALESCE(p.name, NULLIF(TRIM(COALESCE(cr.notes, '')), ''), cr.email, cr.id::text) AS name,
             cr.service_type,
             cr.status,
-            cr.id::text AS ref,
+            COALESCE(cr.ref, cr.id::text) AS ref,
             cr.created_at::text AS created_at
      FROM customer_requests cr
      LEFT JOIN profiles p ON p.id = cr.customer_id
      ORDER BY cr.created_at DESC
      LIMIT 20`
   );
+  if (requestsResult.error) {
+    requestsResult = await safeRowsResult<RequestRow>(
+      `SELECT cr.id::text AS id,
+              COALESCE(NULLIF(TRIM(COALESCE(cr.notes, '')), ''), cr.email, cr.id::text) AS name,
+              cr.service_type,
+              cr.status,
+              COALESCE(cr.ref, cr.id::text) AS ref,
+              cr.created_at::text AS created_at
+       FROM customer_requests cr
+       ORDER BY cr.created_at DESC
+       LIMIT 20`
+    );
+  }
+  const requests = requestsResult.rows;
+  const loadError = helpResult.error || requestsResult.error;
 
   return (
     <AdminPageShell
@@ -70,6 +86,21 @@ export default async function AdminFazaaPage({
           : "Community help posts and customer requests"
       }
     >
+      {loadError ? (
+        <div
+          style={{
+            marginBottom: 16,
+            padding: 14,
+            background: "#fef2f2",
+            border: "1px solid #fecaca",
+            borderRadius: 12,
+            color: "#991b1b",
+            fontWeight: 800,
+          }}
+        >
+          {isAr ? "تعذر قراءة الفزعات أو الطلبات." : "Could not load help posts or requests."} {loadError}
+        </div>
+      ) : null}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginBottom: 20 }}>
         <Link href={localeHref(locale, "/admin/requests")} style={{ ...adminCardStyle, flex: "1 1 220px" }}>
           <div style={{ fontSize: 28 }}>🛒</div>

@@ -9,12 +9,20 @@ function quietAdminDbFail(label: string, e: unknown) {
 }
 
 export async function safeCount(sql: string, params: unknown[] = []): Promise<number> {
+  const result = await safeCountResult(sql, params);
+  return result.value;
+}
+
+export async function safeCountResult(
+  sql: string,
+  params: unknown[] = []
+): Promise<{ value: number; error: string | null }> {
   try {
     const res = await db.query(sql, params);
-    return Number(res.rows[0]?.c || 0);
+    return { value: Number(res.rows[0]?.c || 0), error: null };
   } catch (e) {
     quietAdminDbFail("safeCount failed", e);
-    return 0;
+    return { value: 0, error: e instanceof Error ? e.message : String(e) };
   }
 }
 
@@ -22,12 +30,20 @@ export async function safeRows<T extends Record<string, unknown>>(
   sql: string,
   params: unknown[] = []
 ): Promise<T[]> {
+  const result = await safeRowsResult<T>(sql, params);
+  return result.rows;
+}
+
+export async function safeRowsResult<T extends Record<string, unknown>>(
+  sql: string,
+  params: unknown[] = []
+): Promise<{ rows: T[]; error: string | null }> {
   try {
     const res = await db.query(sql, params);
-    return (res.rows || []) as T[];
+    return { rows: (res.rows || []) as T[], error: null };
   } catch (e) {
     quietAdminDbFail("safeRows failed", e);
-    return [];
+    return { rows: [], error: e instanceof Error ? e.message : String(e) };
   }
 }
 
@@ -61,41 +77,51 @@ export async function loadPortalActionCounts(): Promise<PortalActionCounts> {
     pendingHelpPosts,
     unverifiedProfiles,
   ] = await Promise.all([
-    safeCount(
+    safeCountResult(
       `SELECT COUNT(*)::int AS c FROM customer_requests
        WHERE lower(COALESCE(status, 'pending')) IN ('pending','new','open')`
     ),
     // Count provider profiles still unverified (closest live substitute for provider_requests).
-    safeCount(
+    safeCountResult(
       `SELECT COUNT(*)::int AS c FROM profiles
        WHERE lower(COALESCE(role, '')) = 'provider'
          AND ${sqlIsUnverified()}`
     ),
-    safeCount(
+    safeCountResult(
       `SELECT COUNT(*)::int AS c FROM content_reports
        WHERE lower(COALESCE(status, 'open')) IN ('open','pending','new')`
     ),
-    safeCount(
+    safeCountResult(
       `SELECT COUNT(*)::int AS c FROM provider_services
        WHERE lower(COALESCE(moderation_status, 'pending')) IN ('pending','new','review','awaiting')
           OR (moderation_status IS NULL AND COALESCE(is_active, false) = false)`
     ),
-    safeCount(
+    safeCountResult(
       `SELECT COUNT(*)::int AS c FROM community_posts
        WHERE type = 'help_request'
          AND lower(COALESCE(moderation_status, 'pending')) IN ('pending','new','open','review')`
     ),
     // Same definition as /admin/users + Account isFullyVerified: neither phone nor email verified.
-    safeCount(`SELECT COUNT(*)::int AS c FROM profiles WHERE ${sqlIsUnverified()}`),
+    safeCountResult(`SELECT COUNT(*)::int AS c FROM profiles WHERE ${sqlIsUnverified()}`),
   ]);
 
-  return {
+  const failed = [
     pendingCustomerRequests,
     pendingProviderRequests,
     pendingReports,
     pendingServiceModeration,
     pendingHelpPosts,
     unverifiedProfiles,
+  ].find((item) => item.error);
+  if (failed?.error) throw new Error(failed.error);
+
+  return {
+    pendingCustomerRequests: pendingCustomerRequests.value,
+    pendingProviderRequests: pendingProviderRequests.value,
+    pendingReports: pendingReports.value,
+    pendingServiceModeration: pendingServiceModeration.value,
+    pendingHelpPosts: pendingHelpPosts.value,
+    unverifiedProfiles: unverifiedProfiles.value,
   };
 }
 
@@ -103,7 +129,7 @@ export async function loadPortalActionFeed(locale: string): Promise<PortalFeedIt
   const items: PortalFeedItem[] = [];
 
   // customer_requests has no name/ref columns — join profiles for display name.
-  const requests = await safeRows<{
+  const requestsResult = await safeRowsResult<{
     id: string;
     name: string | null;
     service_type: string | null;
@@ -122,6 +148,29 @@ export async function loadPortalActionFeed(locale: string): Promise<PortalFeedIt
      WHERE lower(COALESCE(cr.status, 'pending')) IN ('pending','new','open')
      ORDER BY cr.created_at DESC LIMIT 8`
   );
+  let requests = requestsResult.rows;
+  if (requestsResult.error) {
+    const fallback = await safeRowsResult<{
+      id: string;
+      name: string | null;
+      service_type: string | null;
+      status: string | null;
+      created_at: string | null;
+      ref: string | null;
+    }>(
+      `SELECT cr.id::text AS id,
+              COALESCE(NULLIF(TRIM(COALESCE(cr.notes, '')), ''), cr.email, cr.id::text) AS name,
+              cr.service_type,
+              cr.status,
+              cr.created_at::text AS created_at,
+              COALESCE(cr.ref, cr.id::text) AS ref
+       FROM customer_requests cr
+       WHERE lower(COALESCE(cr.status, 'pending')) IN ('pending','new','open')
+       ORDER BY cr.created_at DESC LIMIT 8`
+    );
+    if (fallback.error) throw new Error(fallback.error);
+    requests = fallback.rows;
+  }
   for (const r of requests) {
     items.push({
       kind: "request",
@@ -193,6 +242,7 @@ export async function loadPortalActionFeed(locale: string): Promise<PortalFeedIt
     `SELECT id::text AS id, title, city_label, created_at::text AS created_at
      FROM community_posts
      WHERE type = 'help_request'
+       AND lower(COALESCE(moderation_status, 'pending')) IN ('pending','new','open','review')
      ORDER BY created_at DESC LIMIT 5`
   );
   for (const r of help) {
@@ -247,19 +297,30 @@ export type PortalKpis = {
   pendingReports: number;
 };
 
-export async function loadPortalKpis(): Promise<PortalKpis> {
+export async function loadPortalKpis(): Promise<PortalKpis & { error: string | null }> {
   const [accounts, activeBookings, publishedServices, harajAds, pendingReports] = await Promise.all([
-    safeCount("SELECT COUNT(*)::int AS c FROM profiles"),
-    safeCount(
+    safeCountResult("SELECT COUNT(*)::int AS c FROM profiles"),
+    safeCountResult(
       `SELECT COUNT(*)::int AS c FROM bookings
        WHERE lower(COALESCE(status, '')) IN ('pending','confirmed','accepted','in_progress','active','paid')`
     ),
-    safeCount("SELECT COUNT(*)::int AS c FROM provider_services WHERE is_active = true"),
-    safeCount("SELECT COUNT(*)::int AS c FROM haraj_items"),
-    safeCount(
+    safeCountResult("SELECT COUNT(*)::int AS c FROM provider_services WHERE is_active = true"),
+    safeCountResult("SELECT COUNT(*)::int AS c FROM haraj_items"),
+    safeCountResult(
       `SELECT COUNT(*)::int AS c FROM content_reports
        WHERE lower(COALESCE(status, 'open')) IN ('open','pending','new')`
     ),
   ]);
-  return { accounts, activeBookings, publishedServices, harajAds, pendingReports };
+  const error =
+    [accounts, activeBookings, publishedServices, harajAds, pendingReports]
+      .map((item) => item.error)
+      .find(Boolean) || null;
+  return {
+    accounts: accounts.value,
+    activeBookings: activeBookings.value,
+    publishedServices: publishedServices.value,
+    harajAds: harajAds.value,
+    pendingReports: pendingReports.value,
+    error,
+  };
 }
