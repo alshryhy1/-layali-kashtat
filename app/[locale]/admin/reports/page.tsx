@@ -69,6 +69,12 @@ export default async function AdminReportsPage({
     }
   } catch (e) {
     loadError = e instanceof Error ? e.message : String(e);
+    downloads = {
+      ...downloads,
+      sourceLabelAr: "تعذر قراءة رقم التحميلات الآن.",
+      sourceLabelEn: "The download count could not be read.",
+      missing: [],
+    };
     console.error("Failed to fetch reports metrics:", e);
   }
 
@@ -224,7 +230,7 @@ export default async function AdminReportsPage({
             </>
           )}
 
-          {downloads.ascConfigured ? (
+          {loadError ? null : downloads.ascConfigured ? (
             <form action={refreshAscDownloads} style={{ marginTop: 8, textAlign: "center" }}>
               <button
                 type="submit"
